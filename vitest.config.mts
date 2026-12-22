@@ -6,6 +6,6 @@ export default defineConfig({
     testTimeout: 60_000,
     hookTimeout: 60_000,
     fileParallelism: false,
-    env: { OTEL_SDK_DISABLED: 'true', KAFKAJS_NO_PARTITIONER_WARNING: '1', LOG_LEVEL: 'error' },
+    env: { KAFKA_BROKERS: process.env.KAFKA_BROKERS ?? 'localhost:19092', OTEL_SDK_DISABLED: 'true', KAFKAJS_NO_PARTITIONER_WARNING: '1', LOG_LEVEL: 'error' },
   },
 });

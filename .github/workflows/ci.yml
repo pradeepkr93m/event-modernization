@@ -1,0 +1,60 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["55432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 2s --health-timeout 2s --health-retries 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+      - name: Start Redpanda
+        run: |
+          docker run -d --name redpanda -p 19092:19092 redpandadata/redpanda:v24.2.7 \
+            redpanda start --mode=dev-container --smp=1 --memory=1G \
+            --kafka-addr=0.0.0.0:19092 --advertise-kafka-addr=localhost:19092
+          for i in $(seq 1 60); do
+            docker exec redpanda rpk cluster health 2>/dev/null | grep -qE 'Healthy:.+true' && exit 0
+            sleep 2
+          done
+          docker logs redpanda; exit 1
+      - run: npm test
+
+  compose:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci && npm run build
+      - name: after stack
+        run: |
+          docker compose --profile after up -d --build --wait
+          node dist/tools/smoke.js after
+          KAFKA_BROKERS=localhost:19092 node dist/after/cli/replay.js status
+      - name: before stack
+        run: |
+          docker compose --profile after stop after-order after-payment after-fulfilment after-notification
+          docker compose --profile before up -d --wait
+          node dist/tools/smoke.js before
+      - name: logs on failure
+        if: failure()
+        run: docker compose --profile before --profile after logs --tail 200

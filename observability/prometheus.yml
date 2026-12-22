@@ -1,0 +1,10 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+scrape_configs:
+  - job_name: before
+    static_configs:
+      - targets: [before-order:4001, before-payment:4002, before-fulfilment:4003, before-notification:4004]
+  - job_name: after
+    static_configs:
+      - targets: [after-order:5001, after-payment:5002, after-fulfilment:5003, after-notification:5004]

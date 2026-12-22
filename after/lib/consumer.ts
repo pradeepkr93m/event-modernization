@@ -74,6 +74,11 @@ export class EventConsumer {
     await this.consumer.subscribe({ topics: [...this.o.topics, this.retryTopic], fromBeginning: true });
     await this.consumer.run({
       partitionsConsumedConcurrently: this.o.concurrency ?? 8,
+      // kafkajs otherwise commits only when a whole fetched batch is done. After an outage a batch
+      // can be ~1,000 messages per partition, so committed lag looked frozen for ~30 s while work
+      // was in fact flowing, and a crash mid-batch would redeliver all of it. Commit often instead.
+      autoCommitInterval: 1_000,
+      autoCommitThreshold: 100,
       eachMessage: (p) => this.onMessage(p),
     });
   }
