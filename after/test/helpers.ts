@@ -21,9 +21,27 @@ export function testKafka(): Kafka {
   return createKafka(`test-${uid()}`);
 }
 
+/** Every topic a test creates, so teardown can delete them (a dev broker runs out of partitions otherwise). */
+export const createdTopics = new Set<string>();
+
+export async function deleteCreatedTopics(kafka: Kafka) {
+  if (createdTopics.size === 0) return;
+  const admin = kafka.admin();
+  await admin.connect();
+  try {
+    const existing = new Set(await admin.listTopics());
+    const topics = [...createdTopics].filter((t) => existing.has(t));
+    if (topics.length) await admin.deleteTopics({ topics });
+    createdTopics.clear();
+  } finally {
+    await admin.disconnect();
+  }
+}
+
 export async function setupKafka(kafka: Kafka, topics: string[], partitions = 3) {
   const admin = kafka.admin();
   await admin.connect();
+  topics.forEach((t) => createdTopics.add(t));
   await ensureTopics(admin, topics, partitions);
   const producer = createProducer(kafka);
   await producer.connect();

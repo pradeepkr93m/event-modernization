@@ -4,13 +4,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PermanentError } from '../../lib/backoff.js';
 import { dlqTopic, retryTopic } from '../../lib/topics.js';
 import { event, harness, recordEffect } from '../consumer-harness.js';
-import { collect, header, PG_URL, testKafka, waitFor } from '../helpers.js';
+import { collect, deleteCreatedTopics, header, PG_URL, testKafka, waitFor } from '../helpers.js';
 
 describe('EventConsumer: dedup, retries with backoff, dead letters', () => {
   const pool = new pg.Pool({ connectionString: PG_URL, max: 20 });
   let kafka: Kafka;
   beforeAll(() => void (kafka = testKafka()));
-  afterAll(() => pool.end());
+  afterAll(async () => {
+    await deleteCreatedTopics(kafka);
+    await pool.end();
+  });
 
   it('processes a redelivered event once (inbox dedup on the Kafka path)', async () => {
     const h = await harness(kafka, pool, (s) => ({ Thing: recordEffect(s) }));

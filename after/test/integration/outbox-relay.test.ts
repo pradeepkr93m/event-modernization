@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { withTx } from '../../../common/db.js';
 import { enqueue } from '../../lib/outbox.js';
 import { OutboxRelay } from '../../lib/relay.js';
-import { collect, freshSchema, header, log, PG_URL, setupKafka, testKafka, uid, waitFor } from '../helpers.js';
+import { collect, deleteCreatedTopics, freshSchema, header, log, PG_URL, setupKafka, testKafka, uid, waitFor } from '../helpers.js';
 
 describe('transactional outbox + relay', () => {
   const pool = new pg.Pool({ connectionString: PG_URL, max: 20 });
@@ -24,6 +24,7 @@ describe('transactional outbox + relay', () => {
     for (const s of schemas) await pool.query(`DROP SCHEMA ${s} CASCADE`);
     await producer.disconnect();
     await admin.disconnect();
+    await deleteCreatedTopics(kafka);
     await pool.end();
   });
 

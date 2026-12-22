@@ -5,13 +5,16 @@ import { EventConsumer } from '../../lib/consumer.js';
 import { dlqSize } from '../../lib/lag.js';
 import { replayDlq, replayWindow } from '../../lib/replay.js';
 import { event, harness, recordEffect } from '../consumer-harness.js';
-import { log, PG_URL, testKafka, waitFor } from '../helpers.js';
+import { deleteCreatedTopics, log, PG_URL, testKafka, waitFor } from '../helpers.js';
 
 describe('replay', () => {
   const pool = new pg.Pool({ connectionString: PG_URL, max: 20 });
   let kafka: Kafka;
   beforeAll(() => void (kafka = testKafka()));
-  afterAll(() => pool.end());
+  afterAll(async () => {
+    await deleteCreatedTopics(kafka);
+    await pool.end();
+  });
 
   it('re-drives the DLQ after the bug is fixed, once, and supports --limit', async () => {
     let broken = true;
