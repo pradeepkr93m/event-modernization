@@ -1,0 +1,43 @@
+{
+  "name": "event-modernization",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Before/after modernization of an order → payment → fulfilment → notification flow: synchronous HTTP chain vs. transactional outbox + Kafka (Redpanda) + idempotent consumers.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "test:unit": "vitest run after/test/unit",
+    "before": "node dist/before/main.js",
+    "after": "node dist/after/main.js",
+    "replay": "node dist/after/cli/replay.js",
+    "loadgen": "node dist/tools/loadgen.js",
+    "fault": "node dist/tools/fault.js",
+    "scenario": "node dist/tools/scenario.js"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "^1.10.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.303.0",
+    "@opentelemetry/instrumentation-http": "^0.303.0",
+    "@opentelemetry/instrumentation-pg": "^0.80.0",
+    "@opentelemetry/instrumentation-undici": "^0.37.0",
+    "@opentelemetry/resources": "^3.2.0",
+    "@opentelemetry/sdk-node": "^0.303.0",
+    "@opentelemetry/semantic-conventions": "^1.45.0",
+    "kafkajs": "^2.2.4",
+    "pg": "^8.23.1",
+    "prom-client": "^15.1.3"
+  },
+  "devDependencies": {
+    "@opentelemetry/context-async-hooks": "^3.2.0",
+    "@opentelemetry/core": "^3.2.0",
+    "@types/node": "^24.19.5",
+    "@types/pg": "^8.23.1",
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.2"
+  }
+}

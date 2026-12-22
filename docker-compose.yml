@@ -1,0 +1,156 @@
+# docker compose --profile before up -d --wait   # synchronous HTTP chain   (order API on :4001)
+# docker compose --profile after  up -d --wait   # outbox + Kafka + inbox    (order API on :5001)
+# Shared either way: Postgres, Jaeger (:16686), Prometheus (:9090), Grafana (:3300).
+name: event-modernization
+
+x-node: &node
+  image: event-modernization:local
+  build: .
+  restart: unless-stopped
+  stop_grace_period: 10s
+
+x-before-env: &before-env
+  DATABASE_URL: postgres://postgres:postgres@postgres:5432/before_db
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+  PAYMENT_URL: http://before-payment:4002
+  FULFILMENT_URL: http://before-fulfilment:4003
+  NOTIFICATION_URL: http://before-notification:4004
+  HOP_TIMEOUT_MS: "5000"
+
+x-after-env: &after-env
+  DATABASE_URL: postgres://postgres:postgres@postgres:5432/after_db
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+  KAFKA_BROKERS: redpanda:9092
+  KAFKA_PARTITIONS: "6"
+
+x-healthcheck: &healthcheck
+  interval: 3s
+  timeout: 2s
+  retries: 40
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+    command: ["postgres", "-c", "max_connections=300", "-c", "shared_buffers=256MB", "-c", "synchronous_commit=on"]
+    ports: ["55432:5432"]
+    volumes:
+      - ./docker/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  redpanda:
+    image: redpandadata/redpanda:v24.2.7
+    profiles: [after]
+    command:
+      - redpanda
+      - start
+      - --mode=dev-container
+      - --smp=1
+      - --memory=1G
+      - --kafka-addr=internal://0.0.0.0:9092,external://0.0.0.0:19092
+      - --advertise-kafka-addr=internal://redpanda:9092,external://localhost:19092
+      - --default-log-level=warn
+    ports: ["19092:19092"]
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health | grep -E 'Healthy:.+true'"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+      MEMORY_MAX_TRACES: "20000"
+    ports: ["16686:16686", "4318:4318"]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=2d"]
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.3.0
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Admin
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3300:3000"]
+
+  # ---------------- before: synchronous chain ----------------
+  before-order:
+    <<: *node
+    profiles: [before]
+    command: ["node", "dist/before/main.js"]
+    environment: { <<: *before-env, SERVICE: order, PORT: "4001" }
+    ports: ["4001:4001"]
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: { <<: *healthcheck, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4001/healthz"] }
+  before-payment:
+    <<: *node
+    profiles: [before]
+    command: ["node", "dist/before/main.js"]
+    environment: { <<: *before-env, SERVICE: payment, PORT: "4002" }
+    ports: ["4002:4002"]
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: { <<: *healthcheck, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4002/healthz"] }
+  before-fulfilment:
+    <<: *node
+    profiles: [before]
+    command: ["node", "dist/before/main.js"]
+    environment: { <<: *before-env, SERVICE: fulfilment, PORT: "4003" }
+    ports: ["4003:4003"]
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: { <<: *healthcheck, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4003/healthz"] }
+  before-notification:
+    <<: *node
+    profiles: [before]
+    command: ["node", "dist/before/main.js"]
+    environment: { <<: *before-env, SERVICE: notification, PORT: "4004" }
+    ports: ["4004:4004"]
+    depends_on: { postgres: { condition: service_healthy } }
+    healthcheck: { <<: *healthcheck, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:4004/healthz"] }
+
+  # ---------------- after: outbox + Kafka + inbox ----------------
+  after-order:
+    <<: *node
+    profiles: [after]
+    command: ["node", "dist/after/main.js"]
+    environment: { <<: *after-env, SERVICE: order, PORT: "5001" }
+    ports: ["5001:5001"]
+    depends_on: { postgres: { condition: service_healthy }, redpanda: { condition: service_healthy } }
+    healthcheck: { <<: *healthcheck, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5001/healthz"] }
+  after-payment:
+    <<: *node
+    profiles: [after]
+    command: ["node", "dist/after/main.js"]
+    environment: { <<: *after-env, SERVICE: payment, PORT: "5002" }
+    ports: ["5002:5002"]
+    depends_on: { postgres: { condition: service_healthy }, redpanda: { condition: service_healthy } }
+    healthcheck: { <<: *healthcheck, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5002/healthz"] }
+  after-fulfilment:
+    <<: *node
+    profiles: [after]
+    command: ["node", "dist/after/main.js"]
+    environment: { <<: *after-env, SERVICE: fulfilment, PORT: "5003" }
+    ports: ["5003:5003"]
+    depends_on: { postgres: { condition: service_healthy }, redpanda: { condition: service_healthy } }
+    healthcheck: { <<: *healthcheck, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5003/healthz"] }
+  after-notification:
+    <<: *node
+    profiles: [after]
+    command: ["node", "dist/after/main.js"]
+    environment: { <<: *after-env, SERVICE: notification, PORT: "5004" }
+    ports: ["5004:5004"]
+    depends_on: { postgres: { condition: service_healthy }, redpanda: { condition: service_healthy } }
+    healthcheck: { <<: *healthcheck, test: ["CMD", "wget", "-qO-", "http://127.0.0.1:5004/healthz"] }

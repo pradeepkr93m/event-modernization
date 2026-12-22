@@ -1,0 +1,2 @@
+CREATE DATABASE before_db;
+CREATE DATABASE after_db;
